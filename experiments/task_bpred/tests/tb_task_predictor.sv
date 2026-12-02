@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
-module tb_task_predictor #(parameter TASKS = 2);
+module tb_task_predictor #(parameter TASKS = 2, parameter INDEX_BITS = 8);
   localparam TASK_BITS = (TASKS > 1) ? $clog2(TASKS) : 1;
   localparam BANK_BITS = (TASKS > 1) ? $clog2(TASKS) : 0;
-  localparam ENTRIES_PER_BANK = 256 >> BANK_BITS;
+  localparam ENTRIES_PER_BANK = (1 << INDEX_BITS) >> BANK_BITS;
   typedef logic [TASK_BITS:0] context_t;
   logic clk = 0, reset = 0;
   logic StallF = 0, StallD = 0, StallE = 0, StallM = 0, StallW = 0;
@@ -12,7 +12,7 @@ module tb_task_predictor #(parameter TASKS = 2);
   logic [1:0] BPDirF;
   logic BranchE = 0, BranchM = 0, PCSrcE = 0, BPDirWrongE;
   logic csr_done;
-  taskTwoBitPredictor #(32, 8, TASKS) dut(.*);
+  taskTwoBitPredictor #(32, INDEX_BITS, TASKS) dut(.*);
   tb_task_csr #(TASKS) csr_checks(.done(csr_done));
   always #5 clk = ~clk;
 
@@ -81,7 +81,7 @@ module tb_task_predictor #(parameter TASKS = 2);
       check_counter(2'b10, "partition aliases bank-select PC bits at equal capacity");
     end else begin
       lookup(context_value(1, 0), 32'h80000200);
-      check_counter(2'b01, "one-task partition retains all 256 PC slots");
+      check_counter(2'b01, "one-task partition retains all PC index bits");
       lookup(context_value(1, 0), 32'h80000000);
       check_counter(2'b10, "one-task partition uses shared table state");
     end
@@ -103,7 +103,7 @@ module tb_task_predictor #(parameter TASKS = 2);
       check_counter((t % 2) == 0 ? 2'b11 : 2'b00, "independent per-task bank");
     end
     if (TASKS < (1 << BANK_BITS)) begin
-      for (int i = TASKS * ENTRIES_PER_BANK; i < 256; i++)
+      for (int i = TASKS * ENTRIES_PER_BANK; i < (1 << INDEX_BITS); i++)
         if (dut.Counters[i] !== 2'b01) $fatal(1, "unused padded bank was modified");
     end
 

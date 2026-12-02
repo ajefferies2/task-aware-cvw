@@ -37,3 +37,13 @@ update destination.
 - [Scheduler](sw/workload.c) and [context switch](sw/context.S)
 - [Counter trace](results/counter_trace.txt), [results](results/report.md), and [plots](results/comparison.png)
 - [Memory map, measurement definitions, and limitations](DESIGN.md)
+
+Set `ENTRIES` on the build and `--entries` on the runner to change direction
+table capacity for both predictor modes. Supported counter counts are 256
+(the default), 512, 1024, and 2048. Each nondefault capacity uses a separate
+simulator build. The BTB remains at 1024 entries and the return stack at 16.
+
+```sh
+make JOBS=2 ENTRIES=1024 test
+python3 run_experiments.py --entries 1024 --no-plot
+```

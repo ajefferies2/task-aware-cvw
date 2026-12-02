@@ -18,6 +18,7 @@ WORKLOADS = {0: "opposite_shared_pc", 1: "structured", 2: "pseudorandom", 3: "op
 def arguments():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tasks", type=int, default=2, help="task count used to build hardware and software (1-256)")
+    p.add_argument("--entries", type=int, default=256)
     p.add_argument("--binary", type=Path)
     p.add_argument("--mem", type=Path)
     p.add_argument("--symbols", type=Path)
@@ -32,15 +33,17 @@ def arguments():
     p.add_argument("--no-plot", action="store_true")
     args = p.parse_args()
     try:
-        args.config = task_config(args.tasks)
+        args.config = task_config(args.tasks, args.entries)
     except ValueError as error:
         p.error(str(error))
     build = ROOT / "build" / f"tasks-{args.tasks}"
+    if args.entries != 256:
+        build = build.with_name(f"{build.name}-entries-{args.entries}")
     software = ROOT / "sw/build" / f"tasks-{args.tasks}"
     args.binary = args.binary or build / "obj_dir/Vtask_bpred_tb"
     args.mem = args.mem or software / "workloads.mem"
     args.symbols = args.symbols or software / "workloads.nm"
-    args.output = args.output or (ROOT / "results" if args.tasks == 2 else build / "results")
+    args.output = args.output or (ROOT / "results" if args.tasks == 2 and args.entries == 256 else build / "results")
     if args.maxcycles is None:
         args.maxcycles = max(10000000, args.tasks * (512 * args.iterations + 32768))
     if min(args.quanta + [args.iterations, args.timeout, args.repeat, args.window, args.maxcycles]) < 1:
@@ -74,7 +77,7 @@ def run_case(args, workload, quantum, mode, repeat):
     row = json.loads(records[0])
     if row.get("status") not in (1, "pass", "PASS"):
         raise RuntimeError(f"{stem}: software self-check failed: {row}")
-    for key in ("tasks", "banks", "entries_per_task", "ram_bytes"):
+    for key in ("tasks", "banks", "entries_per_task", "predictor_entries", "ram_bytes"):
         if row.get(key) != args.config[key]:
             raise RuntimeError(f"{stem}: hardware {key}={row.get(key)}, expected {args.config[key]}; rebuild with TASKS={args.tasks}")
     if row.get("software_task_count") != args.tasks:

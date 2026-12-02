@@ -223,7 +223,10 @@ localparam PLIC_PWM_ID = 32'd11; // base of a contiguous block of 4, one per PWM
 // Branch prediction
 localparam logic BPRED_SUPPORTED = 1;
 localparam BPRED_TYPE = `BP_TASK_TWOBIT; // BP_GSHARE_BASIC, BP_GLOBAL, BP_GLOBAL_BASIC, BP_TWOBIT
-localparam BPRED_SIZE = 32'd8;
+`ifndef TASK_BPRED_INDEX_BITS
+  `define TASK_BPRED_INDEX_BITS 8
+`endif
+localparam BPRED_SIZE = `TASK_BPRED_INDEX_BITS;
 localparam BPRED_NUM_LHR = 32'd6;
 // Keep Wally's default 1024-entry target buffer identical in both modes.
 // A smaller BTB aliases scheduler instructions with the selected hot branch,

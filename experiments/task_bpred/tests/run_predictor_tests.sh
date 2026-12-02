@@ -20,10 +20,11 @@ for task_count in "${task_counts[@]}"; do
     echo 'TASKS must be an integer in 1..256' >&2
     exit 2
   fi
-  build_dir="$test_dir/../build/unit_predictor/tasks_$task_count"
+  index_bits=$(python3 "$test_dir/../build_config.py" --tasks "$task_count" --entries "${ENTRIES:-256}" --field index_bits)
+  build_dir="$test_dir/../build/unit_predictor/tasks_${task_count}_bits_$index_bits"
   mkdir -p "$build_dir"
   if ! verilator --binary --timing --assert -Wno-fatal --top-module tb_task_predictor \
-    -GTASKS="$task_count" -I"$repo_dir/config/shared" --Mdir "$build_dir" \
+    -GINDEX_BITS="$index_bits" -GTASKS="$task_count" -I"$repo_dir/config/shared" --Mdir "$build_dir" \
     "$repo_dir/src/cvw.sv" \
     "$repo_dir/src/generic/flop/flopenr.sv" \
     "$repo_dir/src/generic/flop/flopenrc.sv" \
