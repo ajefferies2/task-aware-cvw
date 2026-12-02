@@ -12,3 +12,5 @@ Each size runs the original firmware on a shared table and on two equal task ban
 Cycle reduction is one minus the geometric mean of partitioned/shared cycle ratios. Simulator runs include scheduler time. Each size passed the directed two-task predictor checks at that index width. Every 256-entry scalar measurement matched the archived CSV. Each capacity directory includes the manifest, raw per-task results and CSV.
 
 From `experiments/task_bpred`, run `make ENTRIES=1024 test` and `python3 run_experiments.py --entries 1024 --no-plot --output build/study-1024`. Substitute the desired capacity in both commands.
+
+In the opposite-outcomes workload at quantum 4, a full-run trace identifies the two instructions responsible for 2,045 of the 2,046 direction misses eliminated by doubling the partitioned table. See [branch addresses, miss counts and reproduction commands](diagnostic/README.md).
