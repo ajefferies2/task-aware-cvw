@@ -1,5 +1,7 @@
 # Folding the PC index at 256 counters
 
+[Three paper figures (PDF)](figures/folded-256-figures.pdf) · [Figure captions, PNGs and source](figures/README.md)
+
 At the width available for branch addresses, XOR the low word-address bits with the next group of equally many bits. The shared table uses eight bits. In partitioned mode, the two-task build has seven PC bits and appends the task ID as the top bit. For compressed instructions, PC bit 1 toggles the highest of the available PC bits. With one counter per task the index is the task ID alone. Counter storage is 512 bits in both measured modes. The RTL adds XOR logic to the lookup path. Timing and chip area have not been measured.
 
 The existing suite ran both modes over four workloads, five quanta, two tasks, and 2,048 iterations per task. The 40 simulations used the same firmware image as the plain 256- and 512-counter controls. Each pair passed the architectural and measurement checks. Reduction is one minus the geometric mean of the new/control cycle ratios across the 20 workload/quantum pairs. Wins, losses and ties compare the new design against the control.

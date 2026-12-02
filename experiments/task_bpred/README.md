@@ -1,8 +1,12 @@
-# Run the experiment
+# Folded 256-counter branch predictor
+
+The final two-task design gives each task 128 two-bit counters. Its index mixes two groups of branch-address bits, so branches with the same low bits can train different counters. [Paper figures (PDF)](study/address-fold/figures/folded-256-figures.pdf) · [Results and explanation](study/address-fold/README.md)
+
+## Run the measured configuration
 
 ```sh
-make TASKS=8 test
-python3 run_experiments.py --tasks 8
+make TASKS=2 ENTRIES=256 test
+python3 run_experiments.py --tasks 2 --entries 256
 ```
 
 Run from this directory. The default compiler is the local Zephyr SDK; override

@@ -22,9 +22,7 @@ python3 run_experiments.py --tasks 8
 `make test` builds the processor simulator and bare-metal software, runs directed
 predictor tests, and executes a small matrix of both predictor modes. The Python
 command runs 40 simulations: four workloads, five task quanta, and two modes,
-with 2,048 workload iterations per task. It writes
-[results/report.md](results/report.md), [results/results.csv](results/results.csv),
-[results/results.json](results/results.json), and comparison PNG/PDF plots.
+with 2,048 workload iterations per task. It writes a report, CSV, per-task JSON and plots to the build directory. The [final measurements and figures](study/address-fold/README.md) are archived alongside the original plain-index controls.
 Each matched pair must have equal checksums, retired instructions, branch counts,
 controlled hot-branch counts, and task-ID changes. Each task must execute exactly
 the requested number of controlled branches.
@@ -48,8 +46,7 @@ linker script, and no libc. The `riscv64` compiler name does not imply RV64 outp
 Build products stay under `build/tasks-N/` and `sw/build/tasks-N/`, so switching
 task counts cannot reuse a binary built for a different count. `--tasks` selects
 an already compiled configuration; it does not change the hardware at runtime.
-The default two-task sweep writes `results/`; other counts write
-`build/tasks-N/results/` unless `--output` is given. No system setup files change.
+Each sweep writes `folded-results/` under its simulator build directory unless `--output` is given. No system setup files change.
 
 Useful commands:
 
@@ -85,14 +82,12 @@ The following examples use the default 256-entry table. Build with `ENTRIES=N` a
 
 | Mode | Direction-table indexing | Storage |
 |---|---|---|
-| Shared | Eight PC index bits | 256 two-bit counters |
-| Partitioned | Task ID above the remaining low PC index bits | `banks` banks of `256/banks` two-bit counters |
+| Shared | Eight folded word-address bits | 256 two-bit counters |
+| Partitioned | Task ID above the folded bank index | `banks` banks of `256/banks` two-bit counters |
 
 `TASKS` accepts 1–256 and defaults to 2. The build passes it to Wally's
 `P.BPRED_TASKS` parameter and the software's `TASK_COUNT` macro. Let
-`b = ceil(log2(TASKS))` and `banks = 2**b`. Partitioned lookup is
-`(task_id << (8-b)) | (PC_index & ((256/banks)-1))`. With one task the entire
-PC index remains; with 256 tasks each task has one counter. Counts that are not
+`b = ceil(log2(TASKS))` and `banks = 2**b`. For width `w = 8-b`, XOR the lowest `w` bits of the word address with the next `w` bits. Those are the low bits of the index, and the task ID supplies the high bits. With one task all eight folded index bits remain; with 256 tasks each task has one counter. Counts that are not
 powers of two leave the excess banks unused. The full 256-counter table is
 allocated in both modes, including unused banks.
 
@@ -144,8 +139,7 @@ a separate deterministic random seed.
 
 `sw/hot.S` explicitly emits each measured conditional branch, preventing the C
 compiler from replacing it with arithmetic. Both paths execute equal instruction
-counts. Separate-PC functions use a 20-byte stride: their five-word spacing visits
-all 256 shared table indices before repeating. Symbol addresses identify only
+counts. Separate-PC functions use a 20-byte stride. The two-task workload uses two distinct shared indices. Symbol addresses identify only
 those branches. Each hot step contributes 7
 or 3 to a checksum, checked against an independent arithmetic reference after
 measurement. Completed iteration counts and CSR task identity are also checked.
