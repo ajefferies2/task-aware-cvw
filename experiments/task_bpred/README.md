@@ -25,7 +25,7 @@ decrement toward `00`. They stop at those limits. The upper bit is the predictio
 | Task-aware, 2 tasks | `{task_id[0], PC[8:2]}` |
 | Task-aware, 8 tasks | `{task_id[2:0], PC[6:2]}` |
 
-The table always has 256 counters. Task banks round up to a power of two; three
+The examples above use the default 256 counters. Task banks round up to a power of two; three
 tasks reserve four 64-counter banks, with one unused.
 
 The scheduler writes CSR `0xBC0`: bits 7:0 are task ID, bit 8 enables partitioning.

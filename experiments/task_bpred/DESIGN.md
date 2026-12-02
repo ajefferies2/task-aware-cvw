@@ -81,6 +81,8 @@ The new `BP_TASK_TWOBIT` option selects
 [`taskTwoBitPredictor.sv`](../../src/ifu/bpred/taskTwoBitPredictor.sv).
 Existing Wally configurations retain their original predictor choices.
 
+The following examples use the default 256-entry table. Build with `ENTRIES=N` and run with `--entries N` to vary the direction table while keeping the target buffer fixed.
+
 | Mode | Direction-table indexing | Storage |
 |---|---|---|
 | Shared | Eight PC index bits | 256 two-bit counters |
