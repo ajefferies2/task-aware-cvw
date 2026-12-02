@@ -22,7 +22,6 @@ module taskTwoBitPredictor #(
   // Clamp solely to keep invalid configurations syntactically valid so the
   // assertion below can report the configuration error.
   localparam PC_BANK_BITS = (k >= BANK_BITS) ? k - BANK_BITS : 0;
-  localparam ENTRIES_PER_BANK = 2**PC_BANK_BITS;
   logic [1:0] Counters [ENTRIES-1:0];
   logic [k-1:0] PCIndexNextF, IndexNextF, IndexF, IndexD, IndexE, IndexM;
   logic [TASK_BITS:0] ContextF, ContextD, ContextE, ContextM;
@@ -36,13 +35,20 @@ module taskTwoBitPredictor #(
       else $fatal(1, "taskTwoBitPredictor requires 1..256 tasks and enough counters for padded task banks");
   end
 
-  // Fold bit 1 into the top PC bit to retain compressed-instruction support.
-  assign PCIndexNextF = {PCNextF[k+1] ^ PCNextF[1], PCNextF[k:2]};
-  // Shift/mask form also handles TASKS=1 and one-counter banks, without
-  // zero-width or negative part-selects.
+  // Fold the next group of word-address bits at the width available in
+  // this mode. Compressed PC bit 1 perturbs the high bit within that width.
+  function automatic logic [k-1:0] folded_pc(input logic [XLEN-1:0] pc, input int width);
+    logic [XLEN-1:0] word_pc;
+    if (width == 0) return '0;
+    word_pc = pc >> 2;
+    return (k'(word_pc ^ (word_pc >> width)) ^ (k'(pc[1]) << (width - 1)))
+           & k'((1 << width) - 1);
+  endfunction
+
+  assign PCIndexNextF = folded_pc(PCNextF, k);
   assign IndexNextF = BPContextF[TASK_BITS] ?
     ((k'(BPContextF[TASK_BITS-1:0]) << PC_BANK_BITS) |
-     (PCIndexNextF & k'(ENTRIES_PER_BANK-1))) : PCIndexNextF;
+     folded_pc(PCNextF, PC_BANK_BITS)) : PCIndexNextF;
   flopenr #(k) indexregF(clk, reset, ~StallF, IndexNextF, IndexF);
   flopenr #(TASK_BITS+1) contextregF(clk, reset, ~StallF, BPContextF, ContextF);
   assign BPDirF = Counters[IndexF];

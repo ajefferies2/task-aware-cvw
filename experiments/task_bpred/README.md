@@ -21,9 +21,9 @@ decrement toward `00`. They stop at those limits. The upper bit is the predictio
 
 | Mode | Index, with compressed instructions disabled |
 |---|---|
-| Shared | `PC[9:2]` |
-| Task-aware, 2 tasks | `{task_id[0], PC[8:2]}` |
-| Task-aware, 8 tasks | `{task_id[2:0], PC[6:2]}` |
+| Shared | `PC[9:2] ^ PC[17:10]` |
+| Task-aware, 2 tasks | `{task_id[0], PC[8:2] ^ PC[15:9]}` |
+| Task-aware, 8 tasks | `{task_id[2:0], PC[6:2] ^ PC[11:7]}` |
 
 The examples above use the default 256 counters. Task banks round up to a power of two; three
 tasks reserve four 64-counter banks, with one unused.
@@ -35,7 +35,7 @@ update destination.
 
 - [Predictor RTL](../../src/ifu/bpred/taskTwoBitPredictor.sv)
 - [Scheduler](sw/workload.c) and [context switch](sw/context.S)
-- [Counter trace](results/counter_trace.txt), [results](results/report.md), and [plots](results/comparison.png)
+- [Folded index results](study/address-fold/README.md) and [original results](results/report.md)
 - [Memory map, measurement definitions, and limitations](DESIGN.md)
 
 Set `ENTRIES` on the build and `--entries` on the runner to change direction

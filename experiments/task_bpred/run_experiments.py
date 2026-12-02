@@ -43,7 +43,7 @@ def arguments():
     args.binary = args.binary or build / "obj_dir/Vtask_bpred_tb"
     args.mem = args.mem or software / "workloads.mem"
     args.symbols = args.symbols or software / "workloads.nm"
-    args.output = args.output or (ROOT / "results" if args.tasks == 2 and args.entries == 256 else build / "results")
+    args.output = args.output or build / "folded-results"
     if args.maxcycles is None:
         args.maxcycles = max(10000000, args.tasks * (512 * args.iterations + 32768))
     if min(args.quanta + [args.iterations, args.timeout, args.repeat, args.window, args.maxcycles]) < 1:
@@ -104,7 +104,7 @@ def run_case(args, workload, quantum, mode, repeat):
             raise RuntimeError(f"{stem}: incorrect per-task branch attribution: {task}")
         if task["checksum"] != task["expected"]:
             raise RuntimeError(f"{stem}: incorrect per-task checksum: {task}")
-    row.update(workload=workload, workload_name=WORKLOADS[workload], quantum=quantum,
+    row.update(pc_indexing="xor_next_word_address_group", workload=workload, workload_name=WORKLOADS[workload], quantum=quantum,
                mode=mode, iterations=args.iterations, repeat=repeat, window=args.window, command=cmd)
     return row
 
@@ -187,7 +187,7 @@ def main():
     for path in (args.binary, args.mem, args.symbols):
         if not path.is_file():
             sys.exit(f"Missing {path}; run make TASKS={args.tasks} in {ROOT} first")
-    metadata = {**args.config, "iterations": args.iterations, "quanta": args.quanta,
+    metadata = {**args.config, "pc_indexing": "xor_next_word_address_group", "iterations": args.iterations, "quanta": args.quanta,
                 "workloads": args.workloads, "repeat": args.repeat, "window": args.window,
                 "maxcycles": args.maxcycles,
                 "sha256": {os.path.relpath(p.resolve(), ROOT): hashlib.sha256(p.read_bytes()).hexdigest()

@@ -71,19 +71,29 @@ module tb_task_predictor #(parameter TASKS = 2, parameter INDEX_BITS = 8);
     lookup(context_value(0, 0), 32'h80000000);
     check_counter(2'b00, "shared mode updates same PC slot across all tasks");
 
-    // The first address in the next bank is distinct in shared mode and
-    // aliases in task-zero's partition. TASKS=1 retains the entire table.
-    restart(); train(context_value(0, 0), 1);
-    if (TASKS > 1) begin
-      lookup(context_value(0, 0), 32'h80000000 + (ENTRIES_PER_BANK << 2));
-      check_counter(2'b01, "shared PC index retains bank-select bits");
-      lookup(context_value(1, 0), 32'h80000000 + (ENTRIES_PER_BANK << 2));
-      check_counter(2'b10, "partition aliases bank-select PC bits at equal capacity");
-    end else begin
-      lookup(context_value(1, 0), 32'h80000200);
-      check_counter(2'b01, "one-task partition retains all PC index bits");
-      lookup(context_value(1, 0), 32'h80000000);
-      check_counter(2'b10, "one-task partition uses shared table state");
+    // Each bit in the next group toggles its matching low bit. Toggling
+    // both bits restores the original slot. Sweep both effective widths.
+    for (int mode = 0; mode <= 1; mode++) begin
+      int width;
+      context_t ctx;
+      width = INDEX_BITS - ((mode == 1) ? BANK_BITS : 0);
+      ctx = context_value(mode == 1, 0);
+      restart(); train(ctx, 1);
+      if (width == 0) begin
+        lookup(ctx, 32'h80000006);
+        check_counter(2'b10, "one-counter bank ignores all PC bits");
+      end else begin
+        for (int bit_num = 0; bit_num < width; bit_num++) begin
+          lookup(ctx, 32'h80000000 ^ (1 << (2 + width + bit_num)));
+          check_counter(2'b01, "higher address group affects this mode's index");
+          lookup(ctx, 32'h80000000 ^ (1 << (2 + width + bit_num)) ^ (1 << (2 + bit_num)));
+          check_counter(2'b10, "matching high and low address bits cancel");
+        end
+        lookup(ctx, 32'h80000002);
+        check_counter(2'b01, "compressed instruction offset affects this mode's index");
+        lookup(ctx, 32'h80000002 ^ (1 << (1 + width)));
+        check_counter(2'b10, "compressed offset toggles highest available index bit");
+      end
     end
 
     // Every declared task must select an independent bank, including IDs
