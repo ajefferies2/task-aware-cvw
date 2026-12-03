@@ -4,6 +4,8 @@ extern void context_switch(u32 **old_sp, u32 *new_sp);
 extern u32 hot_shared(u32 condition, u32 sum);
 extern unsigned char hot_task_base[];
 extern unsigned char hot_task_stride[];
+extern void embench_init(u32 id);
+extern u32 embench_run(u32 id);
 
 struct task {
   u32 *sp;
@@ -16,6 +18,7 @@ static u32 stacks[TASK_COUNT][1024] __attribute__((aligned(16)));
 static u32 *scheduler_sp;
 static volatile u32 active_task;
 static u32 mode, quantum, workload, iterations;
+static void embench_task(void);
 
 static u32 random_next(u32 x) {
   x ^= x << 13;
@@ -56,6 +59,7 @@ static void task_entry(void) {
 }
 
 static u32 expected(u32 id) {
+  if (workload == 4) return iterations;  /* every repetition must verify */
   u32 sum = 0;
   u32 random = 0x13579bdfu ^ (id * 0x9e3779b9u);
   for (u32 i = 0; i < iterations; ++i) {
@@ -79,11 +83,11 @@ int main(void) {
   workload = ARG_WORKLOAD;
   iterations = ARG_ITERATIONS;
   if (mode > 1 || quantum == 0 || quantum > 1048576u ||
-      workload > 3 || iterations == 0 || iterations > 1048576u)
+      workload > 4 || iterations == 0 || iterations > 1048576u)
     fail(0x10);
   for (u32 id = 0; id < TASK_COUNT; ++id) {
     u32 *frame = &stacks[id][1024 - 16];
-    frame[0] = (u32)(uptr)task_entry;
+    frame[0] = (u32)(uptr)(workload == 4 ? embench_task : task_entry);
     tasks[id].sp = frame;
   }
   u32 switches = 0;
@@ -122,4 +126,28 @@ int main(void) {
   CHECKSUM = aggregate;
   STATUS = 1;
   for (;;) __asm__ volatile ("nop");
+}
+
+/* Workload 4: task `id` runs Embench-IoT kernel `id` (embench.c), one
+ * repetition per iteration, yielding every `quantum` repetitions exactly as
+ * task_entry does. The checksum counts repetitions whose result verified. */
+static void embench_task(void) {
+  const u32 id = active_task;
+  struct task *const task = &tasks[id];
+  u32 sum = 0;
+  u32 i = 0;
+  embench_init(id);
+  for (;;) {
+    if (get_context() != ((mode << 8) | id)) fail(0x20u + id);
+    u32 end = i + quantum;
+    if (end > iterations) end = iterations;
+    while (i < end) {
+      sum += embench_run(id);
+      ++i;
+    }
+    task->checksum = sum;
+    task->completed = i;
+    task->done = (i == iterations);
+    context_switch(&task->sp, scheduler_sp);
+  }
 }

@@ -1,0 +1,39 @@
+{
+  "tasks": 2,
+  "ram_bytes": 65536,
+  "banks": 2,
+  "entries_per_task": 128,
+  "predictor_entries": 256,
+  "index_bits": 8,
+  "pc_indexing": "xor_next_word_address_group",
+  "iterations": 2048,
+  "quanta": [
+    1,
+    4,
+    16,
+    64,
+    256
+  ],
+  "embench_quanta": [
+    1,
+    8,
+    64
+  ],
+  "embench_reps": 128,
+  "workloads": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "repeat": 1,
+  "window": 32,
+  "maxcycles": 25600000,
+  "sha256": {
+    "build/tasks-2/obj_dir/Vtask_bpred_tb": "89c2e77ef1b1d5f09f0ab68efa0260ced8110ccdbde546643584329d7e276bbe",
+    "sw/build/tasks-2/workloads.mem": "34ac2e1c4f94248971b2bea5aaf4a035bdb70a2b4c9c154da268343a1f62fb40",
+    "sw/build/tasks-2/workloads.nm": "5bdba9ae728bcfb0fbae1769d46e1bac432047886bdafac6b9bea0dea8284c29"
+  },
+  "verilator": "Verilator 5.052 2026-09-05 rev v5.052"
+}

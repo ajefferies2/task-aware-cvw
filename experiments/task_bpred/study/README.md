@@ -14,3 +14,5 @@ Cycle reduction is one minus the geometric mean of partitioned/shared cycle rati
 From `experiments/task_bpred`, run `make ENTRIES=512 test` and `python3 run_experiments.py --entries 512 --no-plot --output build/study-512`. Substitute the desired capacity in both commands.
 
 In the opposite-outcomes workload at quantum 4, a full-run trace identifies the two instructions responsible for 2,045 of the 2,046 direction misses eliminated by doubling the partitioned table. See [branch addresses, miss counts and reproduction commands](diagnostic/README.md).
+
+The [gain-sources study](gain-sources/README.md) explains the folded predictor's gain: how it depends on switch frequency, how much comes from task code versus the scheduler, how it removes the misses that follow each switch, and how much carries over to Embench application kernels.

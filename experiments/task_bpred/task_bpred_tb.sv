@@ -54,6 +54,13 @@ module task_bpred_tb;
   bit measuring = 0, ever_measured = 0;
   logic [P.BPRED_TASK_BITS-1:0] previous_task = 0;
   bit valid, is_hot;
+  // Per-branch counts, keyed by {context, PC}, so the runner can attribute
+  // misses to task code or scheduler code.
+  longint unsigned site_branches[longint], site_taken[longint], site_misses[longint];
+  longint site_key;
+  bit first_site;
+  logic observed_taken_m;
+  flopenrc #(1) taken_m(clk, reset, core.FlushM, ~core.StallM, core.PCSrcE, observed_taken_m);
   int unsigned task_id;
 
   initial begin
@@ -123,7 +130,18 @@ module task_bpred_tb;
               mispredictions++;
               task_misses[task_id]++;
             end
-            is_hot = workload == 3 ?
+            site_key = (longint'(task_id) << 32) | longint'(core.PCM);
+            if (!site_branches.exists(site_key)) begin
+              site_branches[site_key] = 0;
+              site_taken[site_key] = 0;
+              site_misses[site_key] = 0;
+            end
+            site_branches[site_key]++;
+            if (observed_taken_m) site_taken[site_key]++;
+            if (core.BPDirWrongM) site_misses[site_key]++;
+            // Embench (workload 4) has no labeled branch: every branch counts.
+            is_hot = workload == 4 ? 1'b1 :
+                     workload == 3 ?
                      (hot_stride != 0 && core.PCM == hot_base + task_id * hot_stride) :
                      (core.PCM >= hot_start && core.PCM < hot_end);
             if (is_hot) begin
@@ -177,6 +195,14 @@ module task_bpred_tb;
                t, `RAM[RESULT_WORD+8+3*t], `RAM[RESULT_WORD+9+3*t], `RAM[RESULT_WORD+10+3*t]);
         $write("\"branches\":%0d,\"mispredictions\":%0d,\"hot_branches\":%0d,\"hot_mispredictions\":%0d,\"post_switch_branches\":%0d,\"post_switch_mispredictions\":%0d}",
                task_branches[t], task_misses[t], task_hot_branches[t], task_hot_misses[t], task_window_branches[t], task_window_misses[t]);
+      end
+      $write("],\"per_branch\":[");
+      first_site = 1;
+      foreach (site_branches[key]) begin
+        if (!first_site) $write(",");
+        first_site = 0;
+        $write("{\"context\":%0d,\"pc\":%0d,\"branches\":%0d,\"taken\":%0d,\"mispredictions\":%0d}",
+               key >> 32, key & 64'hFFFF_FFFF, site_branches[key], site_taken[key], site_misses[key]);
       end
       $display("]}");
       if (`RAM[STATUS_WORD] != 1) $fatal(1, "Software self-check failed");

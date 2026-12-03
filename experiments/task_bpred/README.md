@@ -51,3 +51,16 @@ simulator build. The BTB remains at 1024 entries and the return stack at 16.
 make JOBS=2 ENTRIES=1024 test
 python3 run_experiments.py --entries 1024 --no-plot
 ```
+
+## Where the gain comes from
+
+The [gain-sources study](study/gain-sources/README.md) reruns this configuration
+with per-branch counts and adds Embench-IoT application kernels under the same
+scheduler. It shows how the gain depends on switch frequency, splits it between
+task code and scheduler code, and measures misses right after each switch:
+
+```sh
+git -C ../.. submodule update --init addins/embench-iot
+./study/gain-sources/run.sh
+python3 study/gain-sources/plot.py
+```

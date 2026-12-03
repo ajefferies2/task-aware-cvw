@@ -21,8 +21,9 @@ python3 run_experiments.py --tasks 8
 
 `make test` builds the processor simulator and bare-metal software, runs directed
 predictor tests, and executes a small matrix of both predictor modes. The Python
-command runs 40 simulations: four workloads, five task quanta, and two modes,
-with 2,048 workload iterations per task. It writes a report, CSV, per-task JSON and plots to the build directory. The [final measurements and figures](study/address-fold/README.md) are archived alongside the original plain-index controls.
+command runs 46 simulations in two modes: four synthetic workloads at five quanta
+(2,048 iterations per task) and the Embench workload at three quanta (128 kernel
+repetitions per task). It writes a report, CSV, per-task JSON and plots to the build directory. The [final measurements and figures](study/address-fold/README.md) are archived alongside the original plain-index controls.
 Each matched pair must have equal checksums, retired instructions, branch counts,
 controlled hot-branch counts, and task-ID changes. Each task must execute exactly
 the requested number of controlled branches.
@@ -125,7 +126,8 @@ not taken. RTL uses synthesizable registers; FPGA resource use/timing is unmeasu
 `sw/context.S` saves/restores `ra`, `sp`, and `s0`–`s11`, as required for cooperative
 calls. Each task has its own 4 KiB stack. Task-local variables and branch behavior
 survive yields. This is a cooperative scheduler, not interrupt-driven preemption;
-a quantum is a number of workload iterations, not cycles or instructions.
+a quantum is a number of workload iterations, not cycles or instructions. In
+workload 4 an iteration is one Embench kernel repetition.
 The scheduler visits every unfinished task in ID order. Even and odd task IDs
 have opposite outcomes/phases in workloads 0, 1, and 3; workload 2 gives each task
 a separate deterministic random seed.
@@ -136,6 +138,7 @@ a separate deterministic random seed.
 | 1 | Eight-iteration taken/not-taken bursts, opposite phases | Structured behavior that need not favor partitioning |
 | 2 | Deterministic xorshift outcomes with different task seeds | Pseudorandom control |
 | 3 | Opposite outcomes at distinct, nonaliasing hot PCs | Control where shared prediction already separates tasks |
+| 4 | Task `i` runs Embench-IoT kernel `i` (`crc32`, `statemate`, `nsichneu`) | Application code whose branch behavior was not designed; at most 3 tasks |
 
 `sw/hot.S` explicitly emits each measured conditional branch, preventing the C
 compiler from replacing it with arithmetic. Both paths execute equal instruction
@@ -145,6 +148,25 @@ or 3 to a checksum, checked against an independent arithmetic reference after
 measurement. Completed iteration counts and CSR task identity are also checked.
 The shared-PC example models different task state through common code; it is
 not evidence about two independently linked desktop programs.
+
+## Embench workload and miss attribution
+
+Workload 4 replaces the labeled branch with application code from Wally's
+`addins/embench-iot` submodule (`git submodule update --init addins/embench-iot`).
+`embench_task()` in `sw/workload.c` follows `task_entry()`: it runs one repetition
+of its kernel per iteration, verifies each result, and yields to the same
+scheduler every quantum. `sw/embench.c` holds the kernel table and the `memset`
+the kernels need; `sw/Makefile` compiles each kernel with its symbols made local
+so one repetition can run at a time. Each task needs its own kernel because
+kernels keep static state. Every branch counts as hot in this workload.
+
+The testbench also records each conditional branch's count, taken count and
+misses by address. The runner labels a branch scheduler code if it lies in
+`main` or `context_switch`, and task code otherwise, and reports
+`task_code_*` and `scheduler_code_*` totals. Every matched pair must also have
+identical task-code branch counts and outcomes, so a difference in misses comes
+only from prediction. The [gain-sources study](study/gain-sources/README.md)
+uses these counts.
 
 ## Measurement definitions
 
@@ -162,7 +184,8 @@ not evidence about two independently linked desktop programs.
   alone does not guarantee a correct target or a cycle saving.
 - `per_task` uses the context carried alongside each instruction. Scheduler
   instructions execute under the most recent task's context. Hot counts isolate
-  the workload from this attribution choice. Each entry also contains its
+  the workload from this attribution choice; `task_code_*` and `scheduler_code_*`
+  split branches by code address instead. Each entry also contains its
   checksum, expected checksum, and completed iteration count.
 - `switches` counts actual task-ID changes; `software_switches` counts dispatches
   and therefore includes the initial dispatch to task 0.

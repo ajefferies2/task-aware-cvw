@@ -12,7 +12,12 @@ from pathlib import Path
 from build_config import task_config
 
 ROOT = Path(__file__).resolve().parent
-WORKLOADS = {0: "opposite_shared_pc", 1: "structured", 2: "pseudorandom", 3: "opposite_separate_pc"}
+WORKLOADS = {0: "opposite_shared_pc", 1: "structured", 2: "pseudorandom", 3: "opposite_separate_pc", 4: "embench"}
+EMBENCH = 4             # one Embench-IoT kernel per task; an iteration is one kernel repetition
+EMBENCH_KERNELS = 3     # sw/embench.c; each task needs a different kernel
+# Functions that make up the scheduler, for attributing branches to scheduler
+# or task code. Everything else (task loops, workloads, kernels) is task code.
+SCHEDULER_FUNCTIONS = {"main", "context_switch"}
 
 
 def arguments():
@@ -26,7 +31,10 @@ def arguments():
     p.add_argument("--quanta", type=int, nargs="+", default=[1, 4, 16, 64, 256])
     p.add_argument("--workloads", type=int, nargs="+", choices=WORKLOADS, default=list(WORKLOADS))
     p.add_argument("--iterations", type=int, default=2048)
-    p.add_argument("--timeout", type=int, default=120)
+    p.add_argument("--embench-quanta", type=int, nargs="+", default=[1, 8, 64],
+                   help="kernel repetitions per task slice for the Embench workload")
+    p.add_argument("--embench-reps", type=int, default=128, help="kernel repetitions per Embench task")
+    p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--window", type=int, default=32, help="hot branches measured after each task-ID change")
     p.add_argument("--maxcycles", type=int, help="simulation watchdog (default scales with task count and work)")
@@ -45,18 +53,55 @@ def arguments():
     args.symbols = args.symbols or software / "workloads.nm"
     args.output = args.output or build / "folded-results"
     if args.maxcycles is None:
-        args.maxcycles = max(10000000, args.tasks * (512 * args.iterations + 32768))
-    if min(args.quanta + [args.iterations, args.timeout, args.repeat, args.window, args.maxcycles]) < 1:
-        p.error("quanta, iterations, timeout, repeat, window, and maxcycles must be positive")
+        args.maxcycles = max(10000000, args.tasks * (512 * args.iterations + 32768),
+                             args.tasks * args.embench_reps * 100000 if EMBENCH in args.workloads else 0)
+    if min(args.quanta + args.embench_quanta + [args.iterations, args.embench_reps, args.timeout,
+                                                args.repeat, args.window, args.maxcycles]) < 1:
+        p.error("quanta, iterations, repetitions, timeout, repeat, window, and maxcycles must be positive")
+    if EMBENCH in args.workloads and args.tasks > EMBENCH_KERNELS:
+        p.error(f"the Embench workload supports at most {EMBENCH_KERNELS} tasks; omit workload {EMBENCH}")
     return args
 
 
+def code_symbols(path):
+    """Sorted (address, function) pairs for attributing branch PCs."""
+    labels = {"hot_start", "hot_end"}  # labels inside hot_shared, not functions
+    symbols = {}
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[1] in "Tt" and fields[2] not in labels:
+            symbols.setdefault(int(fields[0], 16), fields[2])
+    return sorted(symbols.items())
+
+
+def function_of(pc, symbols):
+    name = "?"
+    for address, symbol in symbols:
+        if address > pc:
+            break
+        name = symbol
+    return name
+
+
+def attribute(row, symbols):
+    """Split branch counts by whether the branch lives in scheduler code."""
+    for site in row["per_branch"]:
+        site["scheduler_code"] = function_of(site["pc"], symbols) in SCHEDULER_FUNCTIONS
+    for part, flag in (("scheduler_code", True), ("task_code", False)):
+        sites = [s for s in row["per_branch"] if s["scheduler_code"] == flag]
+        row[part + "_branches"] = sum(s["branches"] for s in sites)
+        row[part + "_mispredictions"] = sum(s["mispredictions"] for s in sites)
+
+
 def run_case(args, workload, quantum, mode, repeat):
+    # For Embench, an iteration is one kernel repetition.
+    embench = workload == EMBENCH
+    iterations = args.embench_reps if embench else args.iterations
     # Record commands relative to the experiment so published results are portable.
     cmd = ["./" + os.path.relpath(args.binary.resolve(), ROOT),
            f"+mem={os.path.relpath(args.mem.resolve(), ROOT)}",
            f"+mode={mode}", f"+quantum={quantum}", f"+workload={workload}",
-           f"+iterations={args.iterations}", f"+window={args.window}", f"+maxcycles={args.maxcycles}"]
+           f"+iterations={iterations}", f"+window={args.window}", f"+maxcycles={args.maxcycles}"]
     symbols = {}
     for line in args.symbols.read_text().splitlines():
         fields = line.split()
@@ -82,14 +127,15 @@ def run_case(args, workload, quantum, mode, repeat):
             raise RuntimeError(f"{stem}: hardware {key}={row.get(key)}, expected {args.config[key]}; rebuild with TASKS={args.tasks}")
     if row.get("software_task_count") != args.tasks:
         raise RuntimeError(f"{stem}: firmware task count does not match --tasks {args.tasks}")
-    dispatches = args.tasks * ((args.iterations + quantum - 1) // quantum)
+    dispatches = args.tasks * ((iterations + quantum - 1) // quantum)
     if row.get("software_switches") != dispatches:
         raise RuntimeError(f"{stem}: expected {dispatches} task dispatches, got {row.get('software_switches')}")
     expected_switches = dispatches - 1 if args.tasks > 1 else 0
     if row.get("switches") != expected_switches:
         raise RuntimeError(f"{stem}: expected {expected_switches} task-ID changes, got {row.get('switches')}")
-    if row.get("hot_branches") != args.tasks * args.iterations:
-        raise RuntimeError(f"{stem}: expected {args.tasks * args.iterations} controlled branches, got {row.get('hot_branches')}")
+    # Embench has no labeled branch; the testbench counts every branch as hot.
+    if not embench and row.get("hot_branches") != args.tasks * iterations:
+        raise RuntimeError(f"{stem}: expected {args.tasks * iterations} controlled branches, got {row.get('hot_branches')}")
     if len(row["per_task"]) != args.tasks or {t["task"] for t in row["per_task"]} != set(range(args.tasks)):
         raise RuntimeError(f"{stem}: incorrect task IDs in per-task results")
     for prefix in ("", "hot_", "post_switch_"):
@@ -99,13 +145,17 @@ def run_case(args, workload, quantum, mode, repeat):
             raise RuntimeError(f"{stem}: inconsistent per-task {prefix} branch totals")
         if sum(t[prefix + "mispredictions"] for t in row["per_task"]) != row[prefix + "mispredictions"]:
             raise RuntimeError(f"{stem}: inconsistent per-task {prefix} miss totals")
+    attribute(row, args.code_symbols)
+    if row["scheduler_code_branches"] + row["task_code_branches"] != row["branches"] or \
+       row["scheduler_code_mispredictions"] + row["task_code_mispredictions"] != row["mispredictions"]:
+        raise RuntimeError(f"{stem}: per-branch counts do not match branch totals")
     for task in row.get("per_task", []):
-        if task["hot_branches"] != args.iterations or task["completed"] != args.iterations:
+        if task["completed"] != iterations or (not embench and task["hot_branches"] != iterations):
             raise RuntimeError(f"{stem}: incorrect per-task branch attribution: {task}")
         if task["checksum"] != task["expected"]:
             raise RuntimeError(f"{stem}: incorrect per-task checksum: {task}")
     row.update(pc_indexing="xor_next_word_address_group", workload=workload, workload_name=WORKLOADS[workload], quantum=quantum,
-               mode=mode, iterations=args.iterations, repeat=repeat, window=args.window, command=cmd)
+               mode=mode, iterations=iterations, repeat=repeat, window=args.window, command=cmd)
     return row
 
 
@@ -123,6 +173,10 @@ def validate_pair(shared, partitioned):
         for key in ("task", "checksum", "expected", "completed", "branches", "hot_branches"):
             if task_a[key] != task_b[key]:
                 raise RuntimeError(f"Unequal per-task {key} in matched pair: {task_a} != {task_b}")
+    outcomes = lambda row: {(s["context"], s["pc"]): (s["branches"], s["taken"])
+                            for s in row["per_branch"] if not s["scheduler_code"]}
+    if outcomes(shared) != outcomes(partitioned):
+        raise RuntimeError("Unequal task-code branch execution or outcomes in matched pair")
     if shared["tasks"] == 1:
         for key in ("cycles", "mispredictions", "hot_mispredictions"):
             if shared[key] != partitioned[key]:
@@ -164,16 +218,18 @@ def report(rows, output):
     hardware = rows[0]
     entries = hardware["predictor_entries"]
     lines = ["# Task-aware branch prediction: measured results", "",
-             f"{len(rows)} successful full-core RTL runs. Every paired run passed software self-checks and matched checksums, retired instructions, conditional-branch counts, hot-branch counts, and task-ID changes.", "",
+             f"{len(rows)} successful full-core RTL runs. Every paired run passed software self-checks and matched checksums, retired instructions, conditional-branch counts, hot-branch counts, task-ID changes, and every task-code branch's execution count and outcomes.", "",
              f"Tasks: {hardware['tasks']}. Direction table: {entries} two-bit counters in either mode; partitioned mode reserves {hardware['banks']} banks of {hardware['entries_per_task']} counters, with {hardware['banks'] - hardware['tasks']} unused banks. BTB: {hardware['btb_entries']:,} entries, shared and identical in both modes. RAS: {hardware['ras_entries']} entries, shared and identical.", "",
-             "| Workload | Quantum | Shared hot accuracy | Partitioned hot accuracy | Shared cycles | Partitioned cycles | Cycle reduction |",
-             "|---|---:|---:|---:|---:|---:|---:|"]
+             "| Workload | Quantum | Shared hot accuracy | Partitioned hot accuracy | Task-code misses saved | Scheduler-code misses saved | Shared cycles | Partitioned cycles | Cycle reduction |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for shared, partitioned in zip(rows[::2], rows[1::2]):
         if shared["repeat"] != 0:
             continue
         reduction = 100 * (shared["cycles"] - partitioned["cycles"]) / shared["cycles"]
-        lines.append(f"| {shared['workload_name']} | {shared['quantum']} | {accuracy(shared, 'hot_'):.2f}% | {accuracy(partitioned, 'hot_'):.2f}% | {shared['cycles']} | {partitioned['cycles']} | {reduction:+.2f}% |")
-    lines += ["", "Quantum is workload iterations per task slice. Cycle counts include scheduler overhead. Hot accuracy counts only the explicitly labeled conditional branch in each workload iteration. Negative cycle reduction means partitioning was slower.", "",
+        lines.append(f"| {shared['workload_name']} | {shared['quantum']} | {accuracy(shared, 'hot_'):.2f}% | {accuracy(partitioned, 'hot_'):.2f}% | "
+                     f"{shared['task_code_mispredictions'] - partitioned['task_code_mispredictions']:+} | "
+                     f"{shared['scheduler_code_mispredictions'] - partitioned['scheduler_code_mispredictions']:+} | {shared['cycles']} | {partitioned['cycles']} | {reduction:+.2f}% |")
+    lines += ["", "Quantum is workload iterations per task slice; for `embench` an iteration is one kernel repetition. Cycle counts include scheduler overhead. Hot accuracy counts only the explicitly labeled conditional branch in each workload iteration; for `embench` it counts every branch. Misses saved are shared minus partitioned direction mispredictions, split by whether the branch lies in scheduler or task code; the scheduler keeps the predictor context of the task that just ran. Negative cycle reduction means partitioning was slower.", "",
               "The shared-PC workload intentionally runs opposing task-dependent outcomes through the same code. It demonstrates a mechanism, not a representative benchmark average. Structured and pseudorandom cases and the separate-PC control expose limitations. These measurements do not establish effects for desktop process switches, preemptive scheduling, global-history predictors, or FPGA timing.", "",
               "`results.json` contains per-task, post-switch, direction-miss, target-miss, and actual control-redirection counters. The post-switch window covers the first configured number of hot branches following each task-ID change. Initial startup is excluded from that window; predictor training during startup is retained.", "",
               f"See [{os.path.relpath(ROOT / 'README.md', output)}]({os.path.relpath(ROOT / 'README.md', output)}) for implementation, commands, and measurement definitions."]
@@ -187,7 +243,9 @@ def main():
     for path in (args.binary, args.mem, args.symbols):
         if not path.is_file():
             sys.exit(f"Missing {path}; run make TASKS={args.tasks} in {ROOT} first")
+    args.code_symbols = code_symbols(args.symbols)
     metadata = {**args.config, "pc_indexing": "xor_next_word_address_group", "iterations": args.iterations, "quanta": args.quanta,
+                "embench_quanta": args.embench_quanta, "embench_reps": args.embench_reps,
                 "workloads": args.workloads, "repeat": args.repeat, "window": args.window,
                 "maxcycles": args.maxcycles,
                 "sha256": {os.path.relpath(p.resolve(), ROOT): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -197,7 +255,7 @@ def main():
     rows = []
     for repeat in range(args.repeat):
         for workload in args.workloads:
-            for quantum in args.quanta:
+            for quantum in (args.embench_quanta if workload == EMBENCH else args.quanta):
                 pair = [run_case(args, workload, quantum, mode, repeat) for mode in (0, 1)]
                 validate_pair(*pair)
                 if repeat:
